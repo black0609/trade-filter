@@ -55,12 +55,13 @@ export default function App() {
     const chartKey = `charts${market}`;
 
     async function loadMarket() {
+      const baseUrl = import.meta.env.BASE_URL || './';
       setErrorMsg(null);
       if (!loadedRef.current[market]) {
         loadedRef.current[market] = true;
         setLoading(true);
         try {
-          const res = await fetch(`/data/${key}_stocks.json`);
+          const res = await fetch(`${baseUrl}data/${key}_stocks.json`);
           if (!res.ok) throw new Error(`無法載入 ${market} 市場資料 (HTTP ${res.status})`);
           const data = await res.json();
           if (!cancelled) {
@@ -77,7 +78,7 @@ export default function App() {
       if (!loadedRef.current[chartKey]) {
         loadedRef.current[chartKey] = true;
         try {
-          const res = await fetch(`/data/${key}_charts.json`);
+          const res = await fetch(`${baseUrl}data/${key}_charts.json`);
           if (res.ok) {
             const charts = await res.json();
             if (!cancelled) {

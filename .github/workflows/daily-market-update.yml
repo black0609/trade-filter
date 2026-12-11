@@ -1,6 +1,8 @@
-name: Daily Market Data Update
+name: Daily Market Data Update & GitHub Pages Deploy
 
 on:
+  push:
+    branches: [main]
   schedule:
     # Mon-Fri 16:40 Asia/Taipei (08:40 UTC) — after TWSE/TPEx close
     - cron: '40 8 * * 1-5'
@@ -15,27 +17,40 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-and-data
+  cancel-in-progress: false
 
 jobs:
-  update-market-data:
+  update-and-deploy:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up Python 3.12
+        if: github.event_name != 'push'
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           cache: 'pip'
 
       - name: Install Python dependencies
+        if: github.event_name != 'push'
         run: pip install -r requirements.txt
 
       - name: Build market screener datasets
+        if: github.event_name != 'push'
         run: python scripts/build_market_data.py --market "${{ inputs.market || 'all' }}"
 
       - name: Commit and push updated JSON datasets
+        if: github.event_name != 'push'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -44,9 +59,29 @@ jobs:
             echo "No changes to market datasets."
           else
             git commit -m "chore(data): update TW/US market screener datasets"
+            git pull --rebase origin main
             git push
           fi
 
-      - name: Trigger Netlify Build Hook (optional)
-        if: ${{ secrets.NETLIFY_BUILD_HOOK_URL != '' }}
-        run: curl -sS -X POST -d '{}' "${{ secrets.NETLIFY_BUILD_HOOK_URL }}"
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install frontend dependencies & build
+        run: |
+          npm ci
+          npm run build
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
