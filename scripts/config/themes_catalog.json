@@ -1,0 +1,181 @@
+{
+  "tw_themes": {
+    "CoWoS / 先進封裝": [
+      "2330", "3711", "3131", "3583", "6187", "3680", "3413", "6640", "6515", "6510",
+      "6223", "2449", "5434", "3532", "6732", "6139", "6664", "2404", "5536", "3455"
+    ],
+    "AI 伺服器 / GB200": [
+      "2317", "2382", "3231", "6669", "2356", "2376", "2324", "4938", "3706", "2301",
+      "2308", "2059", "8210", "3013", "6125", "5289", "3693", "2368", "2383", "3653"
+    ],
+    "矽光子 CPO": [
+      "3363", "3163", "3081", "4979", "4971", "6442", "3450", "4908", "3234", "6530",
+      "3374", "2345", "6451", "3105", "8086", "4991"
+    ],
+    "散熱模組 / 液冷": [
+      "3017", "3324", "3653", "2421", "6230", "3338", "3483", "8996", "2308", "3693",
+      "6274", "6121"
+    ],
+    "機器人 / 自動化": [
+      "2049", "1590", "2395", "2354", "2360", "4549", "4562", "4551", "6215", "8374",
+      "3563", "6679", "3019", "6188", "2371", "1504"
+    ],
+    "BBU / 電源管理": [
+      "3211", "6121", "4931", "6781", "2308", "2301", "6282", "3323", "3691", "5457",
+      "6414", "5274"
+    ],
+    "重電 / 綠能電網": [
+      "1519", "1513", "1503", "1514", "1609", "1605", "1504", "2371", "6806", "9958",
+      "3708", "5483", "6488", "4739"
+    ],
+    "ASIC / IP 矽智財": [
+      "3661", "3443", "3529", "6643", "6533", "6531", "3035", "2454", "3228", "5274",
+      "4966", "6462"
+    ],
+    "AI PC / 邊緣運算": [
+      "2357", "2353", "2377", "2324", "2395", "3231", "2382", "4915", "2385", "3014",
+      "4968", "2379", "3034", "6411", "5351"
+    ],
+    "高速傳輸 PCB / CCL": [
+      "2383", "6274", "6213", "2368", "3037", "3189", "8046", "2313", "4958", "3044",
+      "5439", "8358", "1815", "6269", "5469", "3533"
+    ],
+    "半導體設備耗材": [
+      "3131", "3583", "3680", "6187", "6640", "3413", "6139", "5536", "2404", "3563",
+      "6664", "3455", "6739", "6862", "5434", "3264", "3265", "6147"
+    ],
+    "車用電子": [
+      "2317", "2308", "1536", "2233", "6279", "3552", "3665", "2421", "3023", "5425",
+      "8155", "8255", "4919", "6239", "2360", "2201", "2207", "9951"
+    ],
+    "低軌衛星 / 網通": [
+      "2313", "6285", "2345", "5388", "3491", "3596", "6213", "4904", "3045", "2412",
+      "3558", "6245", "6442", "3363"
+    ],
+    "資安與雲端軟體": [
+      "3293", "6231", "6143", "5478", "6741", "4953", "6683", "8044", "3029", "6895"
+    ],
+    "生技醫療": [
+      "6446", "6472", "4743", "1795", "4147", "4162", "4174", "4128", "4105", "4107",
+      "6547", "6584", "1785", "4721", "8436", "8406"
+    ],
+    "績優金融": [
+      "2881", "2882", "2891", "2886", "2884", "2885", "2892", "2880", "2883", "2887",
+      "2890", "5880", "5876", "2801", "2809", "2812", "2834", "2845", "5871", "6016"
+    ],
+    "航運物流": [
+      "2603", "2609", "2615", "2618", "2610", "2606", "2633", "2634", "2641", "6757"
+    ],
+    "內需消費龍頭": [
+      "1216", "2912", "5903", "5904", "8454", "9910", "9921", "9914", "1476", "1477",
+      "9904", "2729", "1229"
+    ]
+  },
+  "tw_industry_to_theme": {
+    "半導體業": ["半導體設備耗材", "ASIC / IP 矽智財"],
+    "電腦及週邊設備業": ["AI 伺服器 / GB200", "AI PC / 邊緣運算"],
+    "電子零組件業": ["高速傳輸 PCB / CCL", "散熱模組 / 液冷"],
+    "通信網路業": ["低軌衛星 / 網通", "矽光子 CPO"],
+    "光電業": ["AI PC / 邊緣運算", "車用電子"],
+    "資訊服務業": ["資安與雲端軟體"],
+    "電機機械": ["重電 / 綠能電網", "機器人 / 自動化"],
+    "電器電纜": ["重電 / 綠能電網"],
+    "生技醫療業": ["生技醫療"],
+    "金融保險業": ["績優金融"],
+    "航運業": ["航運物流"],
+    "貿易百貨": ["內需消費龍頭"],
+    "食品工業": ["內需消費龍頭"],
+    "汽車工業": ["車用電子"],
+    "文化創意業": ["資安與雲端軟體"],
+    "電子通路業": ["AI 伺服器 / GB200"],
+    "其他電子業": ["半導體設備耗材", "車用電子"]
+  },
+  "us_themes": {
+    "AI Chips & Compute": [
+      "NVDA", "AVGO", "AMD", "MRVL", "ARM", "MU", "QCOM", "INTC", "TXN", "ADI",
+      "NXPI", "ON", "MPWR", "MCHP", "SMCI", "SNPS", "CDNS", "TSM"
+    ],
+    "Cloud & Hyperscalers": [
+      "MSFT", "AMZN", "GOOGL", "GOOG", "META", "ORCL", "IBM", "CSCO", "HPE", "DELL",
+      "NTAP", "AKAM", "FFIV"
+    ],
+    "AI Software & Agents": [
+      "PLTR", "NOW", "CRM", "ADBE", "INTU", "APP", "SNOW", "DDOG", "MDB", "WDAY",
+      "ADSK", "ROP", "ANSS", "PTC", "TYL", "TEAM", "HUBS"
+    ],
+    "Cybersecurity": [
+      "CRWD", "PANW", "FTNT", "ZS", "NET", "OKTA", "GEN", "CHKP", "CYBR"
+    ],
+    "Nuclear & AI Power": [
+      "CEG", "VST", "NRG", "NEE", "SO", "DUK", "AEP", "EXC", "PCG", "ETR",
+      "PEG", "D", "XEL", "PPL", "GEV"
+    ],
+    "Semiconductor Equipment": [
+      "ASML", "AMAT", "LRCX", "KLAC", "TER", "ENTG", "ONTO", "ACLS"
+    ],
+    "Robotics & Autonomous": [
+      "TSLA", "ISRG", "SYM", "ROK", "EMR", "HON", "TER", "PH", "ETN", "MBLY", "UBER"
+    ],
+    "Space & Defense": [
+      "LMT", "RTX", "NOC", "GD", "LHX", "BA", "HII", "AXON", "TDG", "HEI",
+      "HWM", "GE", "KTOS", "RKLB", "PLTR"
+    ],
+    "Networking & Optical": [
+      "ANET", "AVGO", "CSCO", "CIEN", "COHR", "LITE", "JNPR", "MSI", "GLW", "APH", "TEL"
+    ],
+    "Data Center Infra & Cooling": [
+      "VRT", "ETN", "EMR", "JCI", "TT", "CARR", "PWR", "EME", "FIX", "EQIX", "DLR", "IRM"
+    ],
+    "Fintech & Digital Assets": [
+      "V", "MA", "PYPL", "SQ", "COIN", "HOOD", "FI", "FIS", "GPN", "AXP",
+      "COF", "SOFI", "AFRM", "INTU", "SCHW", "BLK", "JPM", "GS", "MS"
+    ],
+    "Biotech & GLP-1": [
+      "LLY", "NVO", "AMGN", "VRTX", "REGN", "GILD", "BIIB", "MRNA", "ALNY", "BMY",
+      "MRK", "ABBV", "PFE", "JNJ"
+    ],
+    "Consumer Tech Leaders": [
+      "AAPL", "NFLX", "SPOT", "ABNB", "BKNG", "EXPE", "DASH", "UBER", "MELI", "SHOP",
+      "COST", "WMT", "HD", "NKE", "SBUX"
+    ],
+    "Clean Energy & Storage": [
+      "FSLR", "ENPH", "NEE", "AES", "TSLA", "ALB", "GNRC", "SLB", "BKR"
+    ],
+    "Industrial Automation": [
+      "CAT", "DE", "URI", "ITW", "DOV", "XYL", "IR", "GWW", "FAST", "PCAR", "CMI", "OTIS"
+    ],
+    "MedTech & Diagnostics": [
+      "ISRG", "SYK", "BSX", "MDT", "ABT", "TMO", "DHR", "DXCM", "IDXX", "EW",
+      "GEHC", "A", "BDX", "ZBH", "RMD", "PODD"
+    ]
+  },
+  "us_sector_to_theme": {
+    "Information Technology": ["AI Software & Agents", "Cloud & Hyperscalers"],
+    "Communication Services": ["Consumer Tech Leaders", "Cloud & Hyperscalers"],
+    "Industrials": ["Industrial Automation", "Space & Defense"],
+    "Utilities": ["Nuclear & AI Power", "Clean Energy & Storage"],
+    "Health Care": ["Biotech & GLP-1", "MedTech & Diagnostics"],
+    "Financials": ["Fintech & Digital Assets"],
+    "Consumer Discretionary": ["Consumer Tech Leaders"],
+    "Consumer Staples": ["Consumer Tech Leaders"],
+    "Energy": ["Clean Energy & Storage"],
+    "Real Estate": ["Data Center Infra & Cooling"],
+    "Materials": ["Industrial Automation"]
+  },
+  "us_sub_to_theme": {
+    "Semiconductors": ["AI Chips & Compute"],
+    "Semiconductor Materials & Equipment": ["Semiconductor Equipment"],
+    "Systems Software": ["AI Software & Agents", "Cybersecurity"],
+    "Application Software": ["AI Software & Agents"],
+    "Communications Equipment": ["Networking & Optical"],
+    "Electrical Components & Equipment": ["Data Center Infra & Cooling"],
+    "Heavy Electrical Equipment": ["Nuclear & AI Power"],
+    "Aerospace & Defense": ["Space & Defense"],
+    "Health Care Equipment": ["MedTech & Diagnostics"],
+    "Biotechnology": ["Biotech & GLP-1"],
+    "Pharmaceuticals": ["Biotech & GLP-1"],
+    "Electric Utilities": ["Nuclear & AI Power"],
+    "Independent Power Producers": ["Nuclear & AI Power"],
+    "Transaction & Payment Processing": ["Fintech & Digital Assets"]
+  }
+}
