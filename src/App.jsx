@@ -4,7 +4,12 @@ import ThemeMomentumBar from './components/ThemeMomentumBar';
 import FilterControlDeck from './components/FilterControlDeck';
 import StockTable from './components/StockTable';
 import StockDetailPanel from './components/StockDetailPanel';
-import { DEFAULT_FILTERS, evaluateStrategies, runScreener } from './utils/screenerEngine';
+import {
+  DEFAULT_FILTERS,
+  evaluateMasterStrategies,
+  evaluateStrategies,
+  runScreener,
+} from './utils/screenerEngine';
 
 const STORAGE_WATCHLIST_KEY = 'launchpad3d_watchlist_v1';
 const STORAGE_THEME_KEY = 'launchpad3d_theme_v1';
@@ -135,6 +140,7 @@ export default function App() {
 
     // Enrich stock looked up outside filtered results (e.g. via peer leader chip click)
     const evalRes = evaluateStrategies(rawStock, filters);
+    const masterRes = evaluateMasterStrategies(rawStock);
     const launchpadScore = Math.round(
       0.45 * evalRes.techScore +
         0.30 * (rawStock.fund_score ?? 50) +
@@ -145,6 +151,8 @@ export default function App() {
       matched_strategies: evalRes.matched,
       strategy_details: evalRes.details,
       tech_score: evalRes.techScore,
+      matched_masters: masterRes.matched,
+      master_details: masterRes.details,
       launchpad_score: launchpadScore,
     };
   }, [screened.results, selectedCode, currentMarketData, filters]);
@@ -203,11 +211,27 @@ export default function App() {
       'VolRatio',
       'Bias20Pct',
       'MinMaSpread5d',
+      'BoxLowPrev20',
+      'BoxHighPrev20',
+      'BoxRangePrev20',
+      'BoxPositionPct',
       'RSRating',
+      'PE',
+      'TrailingPE',
+      'PEPercentile',
+      'PELevel',
+      'PEBasis',
+      'EPS',
+      'EpsToPricePct',
+      'PB',
+      'PEG',
+      'Volatility20d',
+      'MaxDrawdown60d',
       'FundScore',
       'ThemeScore',
       'LaunchpadScore',
       'MatchedStrategies',
+      'MatchedMasters',
     ];
     const csvLines = [
       headers.join(','),
@@ -223,11 +247,27 @@ export default function App() {
           r.vol_ratio,
           r.bias20,
           r.min_ma_spread_5d,
+          r.box_low_prev20,
+          r.box_high_prev20,
+          r.box_range_prev20,
+          r.box_position_pct,
           r.rs_rating,
+          r.pe,
+          r.trailing_pe,
+          r.pe_percentile,
+          `"${r.pe_level || ''}"`,
+          `"${r.pe_basis || ''}"`,
+          r.eps,
+          r.eps_to_price_pct,
+          r.pb,
+          r.peg,
+          r.volatility_20d,
+          r.max_drawdown_60d,
           r.fund_score,
           r.best_theme_score,
           r.launchpad_score,
           `"${(r.matched_strategies || []).join('+')}"`,
+          `"${(r.matched_masters || []).join('+')}"`,
         ].join(',')
       ),
     ];
@@ -283,6 +323,7 @@ export default function App() {
           onChange={updateFilters}
           onReset={() => setFilters(DEFAULT_FILTERS)}
           strategyCounts={screened.strategyCounts}
+          masterCounts={screened.masterCounts}
           matchedCount={screened.results.length}
           totalCount={screened.totalCount}
         />
@@ -312,6 +353,7 @@ export default function App() {
               theme={theme}
               colorScheme={colorScheme}
               themesBoard={currentMarketData?.themes || []}
+              activeMasterStrategy={filters.masterStrategy}
               isWatchlisted={selectedStock ? currentWatchlistSet.has(selectedStock.code) : false}
               onToggleWatchlist={handleToggleWatchlist}
               onSelectStock={handleSelectStock}

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createChart, CrosshairMode } from 'lightweight-charts';
+import { createChart, CrosshairMode, LineStyle } from 'lightweight-charts';
 
 function calcSMA(bars, period) {
   const out = [];
@@ -23,6 +23,8 @@ export default function CandlestickChart({ bars, theme, colorScheme }) {
   const containerRef = useRef(null);
   const chartRef = useRef(null);
   const [rangeMode, setRangeMode] = useState('3m');
+  const [showBox, setShowBox] = useState(true);
+  const [boxWindow, setBoxWindow] = useState(20);
   const [hoverInfo, setHoverInfo] = useState(null);
 
   const seriesData = useMemo(() => {
@@ -54,6 +56,64 @@ export default function CandlestickChart({ bars, theme, colorScheme }) {
 
     return { candles, ma5, ma10, ma20, ma60, maMap };
   }, [bars]);
+
+  const boxZone = useMemo(() => {
+    if (!bars || bars.length < 6) return null;
+    let winBars;
+    if (bars.length >= boxWindow + 4) {
+      winBars = bars.slice(-(boxWindow + 3), -3);
+    } else if (bars.length >= 8) {
+      winBars = bars.slice(0, -3);
+    } else {
+      winBars = bars;
+    }
+    if (!winBars || winBars.length === 0) return null;
+
+    let upper = -Infinity;
+    let lower = Infinity;
+    for (const b of winBars) {
+      if (b[2] > upper) upper = b[2];
+      if (b[3] < lower) lower = b[3];
+    }
+    if (!Number.isFinite(upper) || !Number.isFinite(lower) || lower <= 0) return null;
+
+    const lastClose = bars[bars.length - 1][4];
+    const span = upper - lower;
+    const rangePct = Number((((upper - lower) / lower) * 100).toFixed(1));
+    const posPct = span > 0 ? Number((((lastClose - lower) / span) * 100).toFixed(1)) : 50;
+    const distUpperPct = Number((((lastClose - upper) / upper) * 100).toFixed(2));
+    const distLowerPct = Number((((lastClose - lower) / lower) * 100).toFixed(2));
+
+    let statusText = '區間中段';
+    let statusClass = 'mid';
+    if (distUpperPct > 0.5) {
+      statusText = `突破上緣 +${distUpperPct.toFixed(1)}%`;
+      statusClass = 'breakout';
+    } else if (posPct >= 80) {
+      statusText = '逼近上緣壓力';
+      statusClass = 'near-high';
+    } else if (posPct < 0) {
+      statusText = `跌破下緣 ${distLowerPct.toFixed(1)}%`;
+      statusClass = 'below';
+    } else if (posPct <= 25) {
+      statusText = '回測下緣支撐';
+      statusClass = 'near-low';
+    }
+
+    return {
+      upper: Number(upper.toFixed(2)),
+      lower: Number(lower.toFixed(2)),
+      rangePct,
+      startTime: winBars[0][0],
+      endTime: bars[bars.length - 1][0],
+      lastClose,
+      posPct,
+      distUpperPct,
+      distLowerPct,
+      statusText,
+      statusClass,
+    };
+  }, [bars, boxWindow]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -123,10 +183,7 @@ export default function CandlestickChart({ bars, theme, colorScheme }) {
       bars.map((b) => ({
         time: b[0],
         value: b[5],
-        color:
-          b[4] >= b[1]
-            ? `${upColor}55`
-            : `${downColor}55`,
+        color: b[4] >= b[1] ? `${upColor}55` : `${downColor}55`,
       }))
     );
 
@@ -140,9 +197,60 @@ export default function CandlestickChart({ bars, theme, colorScheme }) {
     ma20Series.setData(seriesData.ma20);
     ma60Series.setData(seriesData.ma60);
 
+    // Consolidation Zone Upper & Lower Bounds
+    if (showBox && boxZone) {
+      const upperColor = isDark ? '#fb7185' : '#e11d48';
+      const lowerColor = isDark ? '#2dd4bf' : '#0d9488';
+
+      if (boxZone.startTime && boxZone.endTime && boxZone.startTime !== boxZone.endTime) {
+        const upperRail = chart.addLineSeries({
+          color: upperColor,
+          lineWidth: 2,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          crosshairMarkerVisible: false,
+        });
+        upperRail.setData([
+          { time: boxZone.startTime, value: boxZone.upper },
+          { time: boxZone.endTime, value: boxZone.upper },
+        ]);
+
+        const lowerRail = chart.addLineSeries({
+          color: lowerColor,
+          lineWidth: 2,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          crosshairMarkerVisible: false,
+        });
+        lowerRail.setData([
+          { time: boxZone.startTime, value: boxZone.lower },
+          { time: boxZone.endTime, value: boxZone.lower },
+        ]);
+      }
+
+      candleSeries.createPriceLine({
+        price: boxZone.upper,
+        color: upperColor,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: '上緣',
+      });
+
+      candleSeries.createPriceLine({
+        price: boxZone.lower,
+        color: lowerColor,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: '下緣',
+      });
+    }
+
     const total = seriesData.candles.length;
-    if (rangeMode === '3m' && total > 62) {
-      chart.timeScale().setVisibleLogicalRange({ from: total - 62, to: total + 2 });
+    const minBarsNeeded = showBox && boxWindow === 60 ? 68 : 62;
+    if (rangeMode === '3m' && total > minBarsNeeded) {
+      chart.timeScale().setVisibleLogicalRange({ from: total - minBarsNeeded, to: total + 2 });
     } else {
       chart.timeScale().fitContent();
     }
@@ -185,7 +293,7 @@ export default function CandlestickChart({ bars, theme, colorScheme }) {
       chart.remove();
       chartRef.current = null;
     };
-  }, [bars, seriesData, theme, colorScheme, rangeMode]);
+  }, [bars, seriesData, theme, colorScheme, rangeMode, showBox, boxWindow, boxZone]);
 
   if (!bars || bars.length === 0) {
     return (
@@ -224,25 +332,76 @@ export default function CandlestickChart({ bars, theme, colorScheme }) {
           </span>
         </div>
 
-        <div className="segmented-mini">
+        <div className="chart-controls-right">
           <button
-            id="btn-chart-3m"
+            id="btn-chart-toggle-box"
             type="button"
-            className={rangeMode === '3m' ? 'active' : ''}
-            onClick={() => setRangeMode('3m')}
+            className={`mini-toggle-btn ${showBox ? 'active' : ''}`}
+            onClick={() => setShowBox((v) => !v)}
+            title="切換顯示盤整區間上下緣線"
           >
-            近3月
+            盤整上下緣
           </button>
-          <button
-            id="btn-chart-6m"
-            type="button"
-            className={rangeMode === '6m' ? 'active' : ''}
-            onClick={() => setRangeMode('6m')}
-          >
-            近半年
-          </button>
+
+          {showBox && (
+            <div className="segmented-mini" aria-label="盤整區間計算週期">
+              <button
+                id="btn-box-20d"
+                type="button"
+                className={boxWindow === 20 ? 'active' : ''}
+                onClick={() => setBoxWindow(20)}
+              >
+                20日箱
+              </button>
+              <button
+                id="btn-box-60d"
+                type="button"
+                className={boxWindow === 60 ? 'active' : ''}
+                onClick={() => setBoxWindow(60)}
+              >
+                60日箱
+              </button>
+            </div>
+          )}
+
+          <div className="segmented-mini" aria-label="圖表檢視區間">
+            <button
+              id="btn-chart-3m"
+              type="button"
+              className={rangeMode === '3m' ? 'active' : ''}
+              onClick={() => setRangeMode('3m')}
+            >
+              近3月
+            </button>
+            <button
+              id="btn-chart-6m"
+              type="button"
+              className={rangeMode === '6m' ? 'active' : ''}
+              onClick={() => setRangeMode('6m')}
+            >
+              近半年
+            </button>
+          </div>
         </div>
       </div>
+
+      {showBox && boxZone && (
+        <div className="box-zone-bar mono" id="chart-box-zone-bar">
+          <span className="box-bound-item">
+            <span className="ma-dot" style={{ background: theme === 'dark' ? '#2dd4bf' : '#0d9488' }} />
+            <span>盤整下緣 <strong>{boxZone.lower}</strong></span>
+          </span>
+          <span className="box-bound-item">
+            <span className="ma-dot" style={{ background: theme === 'dark' ? '#fb7185' : '#e11d48' }} />
+            <span>盤整上緣 <strong>{boxZone.upper}</strong></span>
+          </span>
+          <span className="text-muted">區間振幅 {boxZone.rangePct}%</span>
+          <span className={`box-status-pill ${boxZone.statusClass}`}>{boxZone.statusText}</span>
+          <span className="text-muted">
+            距下緣 {boxZone.distLowerPct >= 0 ? '+' : ''}{boxZone.distLowerPct}%
+          </span>
+        </div>
+      )}
 
       <div ref={containerRef} className="chart-container" id="candlestick-chart-canvas" />
     </div>

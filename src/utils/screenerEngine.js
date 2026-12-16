@@ -8,6 +8,10 @@ export const DEFAULT_FILTERS = {
   reqRevGrowth: false,
   reqPositiveEps: false,
   reqHighRoe: false,
+  reqLowPeBand: false,
+  reqHighEarningsYield: false,
+  masterStrategy: null,
+  masterWithTech: false,
   requireGroupUptrend: false,
   selectedGroup: null,
   selectedGroupType: 'theme',
@@ -43,6 +47,72 @@ export const STRATEGY_META = {
     desc: '20/60 日相對大盤超額報酬位居前 25% (RS >= 75) 且未過度追高。',
   },
 };
+
+export const MASTER_STRATEGIES = {
+  buffett: {
+    id: 'buffett',
+    name: '巴菲特',
+    shortLabel: '巴菲特',
+    subtitle: '護城河品質價值',
+    desc: '高 ROE ≥ 15%、營益率護城河、低負債與合理估值買點。',
+  },
+  lynch: {
+    id: 'lynch',
+    name: '彼得林區',
+    shortLabel: '彼得林區',
+    subtitle: 'GARP 合理價成長',
+    desc: '實質營收/獲利成長 ≥ 12% 且 PEG ≤ 1.5 的高性價比成長股。',
+  },
+  dalio: {
+    id: 'dalio',
+    name: 'Ray Dalio',
+    shortLabel: 'Dalio',
+    subtitle: '全天候抗震均衡',
+    desc: '低波動 (≤34%)、回撤受控 (≥-16%)、低槓桿與穩健獲利緩衝。',
+  },
+  graham: {
+    id: 'graham',
+    name: '葛拉漢',
+    shortLabel: '葛拉漢',
+    subtitle: '防禦深度價值',
+    desc: '安全邊際低 PE (≤16)、低 PB / PE×PB ≤ 28 與高盈餘殖利率。',
+  },
+  ark: {
+    id: 'ark',
+    name: '伍德 (ARK)',
+    shortLabel: 'ARK',
+    subtitle: '顛覆式創新成長',
+    desc: 'AI/晶片/機器人/生技/太空等創新賽道，高營收成長 ≥20% 且動能領先。',
+  },
+};
+
+export const ARK_INNOVATION_THEMES = new Set([
+  'CoWoS / 先進封裝',
+  'AI 伺服器 / GB200',
+  '矽光子 CPO',
+  '散熱模組 / 液冷',
+  '機器人 / 自動化',
+  'ASIC / IP 矽智財',
+  'AI PC / 邊緣運算',
+  '半導體設備耗材',
+  '低軌衛星 / 網通',
+  '資安與雲端軟體',
+  '生技醫療',
+  'AI Chips & Compute',
+  'Cloud & Hyperscalers',
+  'AI Software & Agents',
+  'Cybersecurity',
+  'Nuclear & AI Power',
+  'Semiconductor Equipment',
+  'Robotics & Autonomous',
+  'Space & Defense',
+  'Networking & Optical',
+  'Data Center Infra & Cooling',
+  'Fintech & Digital Assets',
+  'Biotech & GLP-1',
+  'Clean Energy & Storage',
+  'MedTech & Diagnostics',
+]);
 
 export const FUND_MODES = [
   { id: 'standard', label: '標準健康 (≥60分)', desc: '綜合營收、獲利與財務體質達標' },
@@ -134,7 +204,7 @@ export function evaluateStrategies(stock, filters = DEFAULT_FILTERS) {
     {
       label: '前20日箱型區間收斂 (≤ 18.5%)',
       ok: (stock.box_range_prev20 ?? 99) <= 18.5,
-      value: `${(stock.box_range_prev20 ?? 0).toFixed(1)}%`,
+      value: `下緣 ${stock.box_low_prev20 ?? '-'} ～ 上緣 ${stock.box_high_prev20 ?? '-'} (${(stock.box_range_prev20 ?? 0).toFixed(1)}%)`,
     },
     {
       label: '股價位於季線 (MA60) 之上',
@@ -142,9 +212,9 @@ export function evaluateStrategies(stock, filters = DEFAULT_FILTERS) {
       value: close > ma60 ? '季線上' : '季線下',
     },
     {
-      label: '近3日站上或突破箱頂壓力',
+      label: '近3日站上或突破上緣壓力',
       ok: Boolean(stock.cleared_box_top),
-      value: `箱頂 ${stock.box_high_prev20 ?? '-'}`,
+      value: `上緣 ${stock.box_high_prev20 ?? '-'}`,
     },
     {
       label: `突破量能 ≥ ${boxVolMin.toFixed(2)}x`,
@@ -188,7 +258,6 @@ export function evaluateStrategies(stock, filters = DEFAULT_FILTERS) {
 
   const matched = Object.keys(details).filter((id) => details[id].passed);
 
-  // Continuous Technical Launchpad Score (0-100)
   let trendPts = 0;
   if (close > ma20) trendPts += 10;
   if (ma20 > ma60) trendPts += 8;
@@ -208,42 +277,259 @@ export function evaluateStrategies(stock, filters = DEFAULT_FILTERS) {
   return { matched, details, techScore };
 }
 
-export function passesFundamentals(stock, filters = DEFAULT_FILTERS) {
-  const mode = filters.fundMode ?? 'standard';
-  const fScore = stock.fund_score ?? 0;
+export function evaluateMasterStrategies(stock) {
+  const refPe =
+    stock.pe != null && stock.pe > 0
+      ? stock.pe
+      : stock.trailing_pe != null && stock.trailing_pe > 0
+      ? stock.trailing_pe
+      : null;
+
+  const isTw = stock.market === 'TW' || (stock.debt_ratio !== undefined && stock.debt_to_equity === undefined);
+  const levLabel = isTw
+    ? stock.debt_ratio != null
+      ? `負債比 ${stock.debt_ratio}%`
+      : '無異常負債'
+    : stock.debt_to_equity != null
+    ? `D/E ${stock.debt_to_equity}%`
+    : '無異常負債';
+
+  const levOkBuffett = isTw
+    ? stock.debt_ratio == null || stock.debt_ratio < 65
+    : stock.debt_to_equity == null || stock.debt_to_equity < 150;
+  const levOkLynch = isTw
+    ? stock.debt_ratio == null || stock.debt_ratio < 70
+    : stock.debt_to_equity == null || stock.debt_to_equity < 180;
+  const levOkDalio = isTw
+    ? stock.debt_ratio == null || stock.debt_ratio < 70
+    : stock.debt_to_equity == null || stock.debt_to_equity < 160;
+  const levOkGraham = isTw
+    ? stock.debt_ratio == null || stock.debt_ratio < 65
+    : stock.debt_to_equity == null || stock.debt_to_equity < 130;
+
+  // 1. Warren Buffett (Quality Moat + Reasonable Value)
+  const buffettChecks = [
+    {
+      label: 'ROE ≥ 15% (護城河資本回報)',
+      ok: (stock.roe ?? -99) >= 15,
+      value: stock.roe != null ? `${stock.roe.toFixed(1)}%` : '--',
+    },
+    {
+      label: '營益率 ≥ 10% (或高 ROE 護城河)',
+      ok: stock.op_margin != null ? stock.op_margin >= 10 : (stock.roe ?? 0) >= 20,
+      value: stock.op_margin != null ? `${stock.op_margin.toFixed(1)}%` : `ROE ${stock.roe ?? '--'}%`,
+    },
+    {
+      label: '穩定獲利 (EPS > 0)',
+      ok: (stock.eps ?? -1) > 0,
+      value: stock.eps != null ? `${stock.eps}` : '--',
+    },
+    {
+      label: '低槓桿財務穩健',
+      ok: levOkBuffett,
+      value: levLabel,
+    },
+    {
+      label: '合理估值買點 (PE ≤ 30 或 PE位階 ≤ 55%)',
+      ok: (refPe != null && refPe <= 30) || (stock.pe_percentile != null && stock.pe_percentile <= 55),
+      value: `${refPe != null ? `PE ${refPe}` : 'PE --'}${stock.pe_percentile != null ? ` / 位階 ${stock.pe_percentile}%` : ''}`,
+    },
+  ];
+
+  // 2. Peter Lynch (GARP: Growth at a Reasonable Price)
+  const lynchChecks = [
+    {
+      label: '營收或獲利成長 ≥ 12%',
+      ok: (stock.rev_yoy ?? -99) >= 12 || (stock.eps_yoy ?? -99) >= 12,
+      value: `營收 ${stock.rev_yoy != null ? `${stock.rev_yoy >= 0 ? '+' : ''}${stock.rev_yoy}%` : '--'}`,
+    },
+    {
+      label: '實質正盈餘 (EPS > 0)',
+      ok: (stock.eps ?? -1) > 0,
+      value: stock.eps != null ? `${stock.eps}` : '--',
+    },
+    {
+      label: '本益比未過熱 (PE ≤ 32)',
+      ok: refPe != null && refPe <= 32,
+      value: refPe != null ? `${refPe}x` : '--',
+    },
+    {
+      label: 'GARP 性價比 (PEG ≤ 1.5)',
+      ok: stock.peg != null && stock.peg > 0 && stock.peg <= 1.5,
+      value: stock.peg != null ? `${stock.peg.toFixed(2)}` : '--',
+    },
+    {
+      label: '負債結構健康',
+      ok: levOkLynch,
+      value: levLabel,
+    },
+  ];
+
+  // 3. Ray Dalio (All-Weather Macro Resilience & Low Drawdown)
+  const dalioChecks = [
+    {
+      label: '年化波動率受控 (≤ 34%)',
+      ok: (stock.volatility_20d ?? 99) <= 34,
+      value: stock.volatility_20d != null ? `${stock.volatility_20d.toFixed(1)}%` : '--',
+    },
+    {
+      label: '60日最大回撤抗震 (≥ -16%)',
+      ok: (stock.max_drawdown_60d ?? -99) >= -16,
+      value: stock.max_drawdown_60d != null ? `${stock.max_drawdown_60d.toFixed(1)}%` : '--',
+    },
+    {
+      label: '基本面健康且正盈餘 (≥ 60分 & EPS > 0)',
+      ok: (stock.fund_score ?? 0) >= 60 && (stock.eps ?? -1) > 0,
+      value: `${stock.fund_score ?? 0}分 / EPS ${stock.eps ?? '--'}`,
+    },
+    {
+      label: '低槓桿防禦體質',
+      ok: levOkDalio,
+      value: levLabel,
+    },
+    {
+      label: '殖利率 / 盈餘比 / ROE 緩衝',
+      ok: (stock.div_yield ?? 0) >= 1.5 || (stock.eps_to_price_pct ?? 0) >= 4.0 || (stock.roe ?? 0) >= 12,
+      value: `殖利 ${stock.div_yield ?? '--'}% / EPS比 ${stock.eps_to_price_pct ?? '--'}%`,
+    },
+  ];
+
+  // 4. Benjamin Graham (Deep Value Margin of Safety)
+  const grahamMulOk =
+    refPe != null &&
+    (stock.pb != null ? stock.pb <= 2.2 || refPe * stock.pb <= 28 : refPe <= 14);
+  const grahamChecks = [
+    {
+      label: '實質正盈餘 (EPS > 0)',
+      ok: (stock.eps ?? -1) > 0,
+      value: stock.eps != null ? `${stock.eps}` : '--',
+    },
+    {
+      label: '安全邊際低本益比 (PE ≤ 16)',
+      ok: refPe != null && refPe <= 16,
+      value: refPe != null ? `${refPe}x` : '--',
+    },
+    {
+      label: '葛拉漢估值乘數 (PB ≤ 2.2 或 PE×PB ≤ 28)',
+      ok: grahamMulOk,
+      value: `PB ${stock.pb ?? '--'}${refPe != null && stock.pb != null ? ` (×=${(refPe * stock.pb).toFixed(1)})` : ''}`,
+    },
+    {
+      label: '高盈餘殖利率或股息保護',
+      ok: (stock.eps_to_price_pct ?? 0) >= 5.5 || (stock.div_yield ?? 0) >= 2.0,
+      value: `EPS比 ${stock.eps_to_price_pct ?? '--'}% / 息 ${stock.div_yield ?? '--'}%`,
+    },
+    {
+      label: '保守低負債安全網',
+      ok: levOkGraham,
+      value: levLabel,
+    },
+  ];
+
+  // 5. Cathie Wood / ARK (Disruptive Innovation & Revenue/Momentum Leaders)
+  const hasInnovationTheme = (stock.themes || []).some((t) => ARK_INNOVATION_THEMES.has(t));
+  const arkChecks = [
+    {
+      label: '顛覆性營收高成長 (YoY ≥ 20%)',
+      ok: (stock.rev_yoy ?? -99) >= 20,
+      value: stock.rev_yoy != null ? `${stock.rev_yoy >= 0 ? '+' : ''}${stock.rev_yoy}%` : '--',
+    },
+    {
+      label: '創新前沿賽道（AI / 晶片 / 機器人 / 生技等）',
+      ok: hasInnovationTheme || (stock.rev_yoy ?? 0) >= 35,
+      value: (stock.themes || [])[0] || '--',
+    },
+    {
+      label: '市場動能領先 (站月線 / RS ≥ 60 / 短強)',
+      ok: Boolean(stock.above_ma20) || (stock.rs_rating ?? 0) >= 60 || (stock.return_5d ?? -99) > 2,
+      value: `RS ${stock.rs_rating ?? '--'} / 5D ${stock.return_5d >= 0 ? '+' : ''}${stock.return_5d ?? '--'}%`,
+    },
+    {
+      label: '中期趨勢未破 (季線支撐區或 RS ≥ 55)',
+      ok: (stock.close ?? 0) >= (stock.ma60 ?? 0) * 0.92 || (stock.rs_rating ?? 0) >= 55,
+      value: stock.above_ma60 ? '季線上' : `RS ${stock.rs_rating ?? '--'}`,
+    },
+  ];
+
+  const details = {
+    buffett: { passed: buffettChecks.every((c) => c.ok), checks: buffettChecks },
+    lynch: { passed: lynchChecks.every((c) => c.ok), checks: lynchChecks },
+    dalio: { passed: dalioChecks.every((c) => c.ok), checks: dalioChecks },
+    graham: { passed: grahamChecks.every((c) => c.ok), checks: grahamChecks },
+    ark: { passed: arkChecks.every((c) => c.ok), checks: arkChecks },
+  };
+
+  const matched = Object.keys(details).filter((id) => details[id].passed);
+  return { matched, details };
+}
+
+export function passesExplicitCheckboxes(stock, filters = DEFAULT_FILTERS) {
   const revYoy = stock.rev_yoy;
   const eps = stock.eps;
   const roe = stock.roe;
 
-  let modeOk = true;
-  if (mode === 'standard') {
-    modeOk = fScore >= 60;
-  } else if (mode === 'high_growth') {
-    modeOk = (revYoy ?? -999) >= 15 && (eps === null || eps === undefined || eps > 0);
-  } else if (mode === 'quality') {
-    modeOk = fScore >= 72 && (roe ?? 0) >= 12;
-  } else if (mode === 'safe_only') {
-    modeOk = fScore >= 42 && (revYoy === null || revYoy === undefined || revYoy > -20);
-  }
-
-  if (!modeOk) return false;
   if (filters.reqRevGrowth && (revYoy === null || revYoy === undefined || revYoy <= 0)) return false;
   if (filters.reqPositiveEps && (eps === null || eps === undefined || eps <= 0)) return false;
   if (filters.reqHighRoe && (roe === null || roe === undefined || roe < 10)) return false;
-
+  if (
+    filters.reqLowPeBand &&
+    (stock.pe_percentile === null || stock.pe_percentile === undefined || stock.pe_percentile > 50)
+  ) {
+    return false;
+  }
+  if (
+    filters.reqHighEarningsYield &&
+    (stock.eps_to_price_pct === null || stock.eps_to_price_pct === undefined || stock.eps_to_price_pct < 4)
+  ) {
+    return false;
+  }
   return true;
+}
+
+export function passesFundamentals(stock, filters = DEFAULT_FILTERS) {
+  if (!filters.masterStrategy) {
+    const mode = filters.fundMode ?? 'standard';
+    const fScore = stock.fund_score ?? 0;
+    const revYoy = stock.rev_yoy;
+    const eps = stock.eps;
+    const roe = stock.roe;
+
+    let modeOk = true;
+    if (mode === 'standard') {
+      modeOk = fScore >= 60;
+    } else if (mode === 'high_growth') {
+      modeOk = (revYoy ?? -999) >= 15 && (eps === null || eps === undefined || eps > 0);
+    } else if (mode === 'quality') {
+      modeOk = fScore >= 72 && (roe ?? 0) >= 12;
+    } else if (mode === 'safe_only') {
+      modeOk = fScore >= 42 && (revYoy === null || revYoy === undefined || revYoy > -20);
+    }
+    if (!modeOk) return false;
+  }
+
+  return passesExplicitCheckboxes(stock, filters);
 }
 
 export function runScreener(stocks, filters = DEFAULT_FILTERS, watchlistSet = new Set()) {
   const activeStrategies = filters.strategies || [];
   const logic = filters.strategyLogic || 'OR';
   const query = (filters.searchQuery || '').trim().toLowerCase();
+  const activeMaster = filters.masterStrategy || null;
+  const masterWithTech = Boolean(filters.masterWithTech);
 
   const strategyCounts = {
     ma_squeeze: 0,
     pullback_turn: 0,
     box_breakout: 0,
     rs_leader: 0,
+  };
+
+  const masterCounts = {
+    buffett: 0,
+    lynch: 0,
+    dalio: 0,
+    graham: 0,
+    ark: 0,
   };
 
   const results = [];
@@ -270,14 +556,12 @@ export function runScreener(stocks, filters = DEFAULT_FILTERS, watchlistSet = ne
       continue;
     }
 
-    if (!passesFundamentals(stock, filters)) {
+    if (!passesExplicitCheckboxes(stock, filters)) {
       continue;
     }
 
     const evalRes = evaluateStrategies(stock, filters);
-    for (const sId of evalRes.matched) {
-      strategyCounts[sId] += 1;
-    }
+    const masterRes = evaluateMasterStrategies(stock);
 
     let strategyPass = true;
     if (activeStrategies.length > 0) {
@@ -288,7 +572,26 @@ export function runScreener(stocks, filters = DEFAULT_FILTERS, watchlistSet = ne
       }
     }
 
-    if (!strategyPass) {
+    if (!masterWithTech || strategyPass) {
+      for (const mId of masterRes.matched) {
+        masterCounts[mId] += 1;
+      }
+    }
+
+    if (!passesFundamentals(stock, filters)) {
+      continue;
+    }
+
+    if (activeMaster && !masterRes.details[activeMaster]?.passed) {
+      continue;
+    }
+
+    for (const sId of evalRes.matched) {
+      strategyCounts[sId] += 1;
+    }
+
+    const needTech = !activeMaster || masterWithTech;
+    if (needTech && !strategyPass) {
       continue;
     }
 
@@ -303,6 +606,8 @@ export function runScreener(stocks, filters = DEFAULT_FILTERS, watchlistSet = ne
       matched_strategies: evalRes.matched,
       strategy_details: evalRes.details,
       tech_score: evalRes.techScore,
+      matched_masters: masterRes.matched,
+      master_details: masterRes.details,
       launchpad_score: launchpadScore,
     });
   }
@@ -311,8 +616,15 @@ export function runScreener(stocks, filters = DEFAULT_FILTERS, watchlistSet = ne
   const dir = filters.sortDir === 'asc' ? 1 : -1;
 
   results.sort((a, b) => {
-    const va = a[sortBy] ?? -999999;
-    const vb = b[sortBy] ?? -999999;
+    const va = a[sortBy];
+    const vb = b[sortBy];
+    const aNull = va === null || va === undefined;
+    const bNull = vb === null || vb === undefined;
+    if (aNull && bNull) {
+      return (b.launchpad_score - a.launchpad_score) || a.code.localeCompare(b.code);
+    }
+    if (aNull) return 1;
+    if (bNull) return -1;
     if (va === vb) {
       return (b.launchpad_score - a.launchpad_score) || a.code.localeCompare(b.code);
     }
@@ -322,6 +634,7 @@ export function runScreener(stocks, filters = DEFAULT_FILTERS, watchlistSet = ne
   return {
     results,
     strategyCounts,
+    masterCounts,
     totalCount: stocks.length,
   };
 }

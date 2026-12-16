@@ -1,6 +1,6 @@
 import React from 'react';
 import { ArrowDown, ArrowUp, Star } from 'lucide-react';
-import { STRATEGY_META } from '../utils/screenerEngine';
+import { MASTER_STRATEGIES, STRATEGY_META } from '../utils/screenerEngine';
 
 const STRAT_CLASS = {
   ma_squeeze: 'squeeze',
@@ -8,6 +8,16 @@ const STRAT_CLASS = {
   box_breakout: '',
   rs_leader: '',
 };
+
+function getPeTierInfo(pct, level) {
+  if (pct === null || pct === undefined) {
+    return { cls: 'tier-na', label: level || '--' };
+  }
+  if (pct <= 25) return { cls: 'tier-low', label: `低估 ${pct}%` };
+  if (pct <= 50) return { cls: 'tier-fair-low', label: `偏低 ${pct}%` };
+  if (pct <= 75) return { cls: 'tier-fair-high', label: `偏高 ${pct}%` };
+  return { cls: 'tier-high', label: `高估 ${pct}%` };
+}
 
 export default function StockTable({
   stocks,
@@ -49,7 +59,8 @@ export default function StockTable({
               <th>代號 / 名稱與趨勢題材</th>
               {renderSortHeader('close', '現價 / 漲跌', 'right')}
               {renderSortHeader('vol_ratio', '量比 / 乖離', 'right')}
-              <th>起漲型態命中</th>
+              <th>型態 / 大師命中</th>
+              {renderSortHeader('pe_percentile', 'PE位階 / EPS比', 'right')}
               {renderSortHeader('fund_score', market === 'TW' ? '營收YoY / 基本分' : '季增YoY / 基本分', 'right')}
               <th className="center">追蹤</th>
             </tr>
@@ -57,7 +68,7 @@ export default function StockTable({
           <tbody>
             {stocks.length === 0 ? (
               <tr>
-                <td colSpan={7} className="empty-state">
+                <td colSpan={8} className="empty-state">
                   目前條件下無符合個股。可放寬「20MA 防追高上限」、切換為「符合任一 (OR)」或點選「重設預設」。
                 </td>
               </tr>
@@ -67,6 +78,8 @@ export default function StockTable({
                 const isUp = (s.change_pct ?? 0) >= 0;
                 const isStarred = watchlistSet.has(s.code);
                 const revYoy = s.rev_yoy;
+                const peTier = getPeTierInfo(s.pe_percentile, s.pe_level);
+                const ey = s.eps_to_price_pct;
 
                 return (
                   <tr
@@ -132,11 +145,32 @@ export default function StockTable({
                             {STRATEGY_META[id]?.shortLabel || id}
                           </span>
                         ))}
-                        {(!s.matched_strategies || s.matched_strategies.length === 0) && (
-                          <span className="text-muted" style={{ fontSize: '11px' }}>
-                            RS {s.rs_rating}
+                        {(s.matched_masters || []).slice(0, 3).map((mId) => (
+                          <span key={mId} className="master-tag">
+                            {MASTER_STRATEGIES[mId]?.shortLabel || mId}
                           </span>
-                        )}
+                        ))}
+                        {(!s.matched_strategies || s.matched_strategies.length === 0) &&
+                          (!s.matched_masters || s.matched_masters.length === 0) && (
+                            <span className="text-muted" style={{ fontSize: '11px' }}>
+                              RS {s.rs_rating}
+                            </span>
+                          )}
+                      </div>
+                    </td>
+
+                    <td className="right">
+                      <div>
+                        <span className={`pe-tier-badge mono ${peTier.cls}`}>
+                          {peTier.label}
+                        </span>
+                      </div>
+                      <div
+                        className={`mono ${ey != null && ey >= 4 ? 'text-teal' : 'text-muted'}`}
+                        style={{ fontSize: '11px', marginTop: '2px' }}
+                        title="EPS / 股價比值（盈餘殖利率）"
+                      >
+                        EPS比 {ey !== null && ey !== undefined ? `${ey.toFixed(1)}%` : '--'}
                       </div>
                     </td>
 

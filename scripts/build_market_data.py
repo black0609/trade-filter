@@ -285,6 +285,49 @@ def fetch_yahoo_summaries(sess: requests.Session, symbols: list, crumb: str, max
     return out
 
 
+def fetch_yahoo_pe_history(sess: requests.Session, symbols: list, max_workers=12):
+    """Fetch up to 5 years of annual & quarterly PE observations from Yahoo fundamentals-timeseries."""
+    if not symbols:
+        return {}
+    now = int(time.time())
+    p1 = now - 5 * 365 * 86400
+
+    def _one(sym):
+        encoded = urllib.parse.quote(sym)
+        url = (
+            f"https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/{encoded}"
+            f"?type=annualPeRatio,quarterlyPeRatio&period1={p1}&period2={now}"
+        )
+        for attempt in range(2):
+            try:
+                r = sess.get(url, timeout=10)
+                if r.status_code in (404, 422):
+                    return sym, {"vals": [], "_ts": time.time()}
+                r.raise_for_status()
+                vals = []
+                for item in r.json().get("timeseries", {}).get("result", []):
+                    k = (item.get("meta") or {}).get("type", [""])[0]
+                    for x in item.get(k, []) or []:
+                        raw_v = safe_float((x.get("reportedValue") or {}).get("raw"))
+                        if raw_v is not None and 0 < raw_v < 250:
+                            vals.append(round(float(raw_v), 2))
+                return sym, {"vals": sorted(set(vals)), "_ts": time.time()}
+            except Exception:
+                if attempt == 1:
+                    return sym, {"vals": [], "_ts": time.time()}
+                time.sleep(0.3)
+        return sym, {"vals": [], "_ts": time.time()}
+
+    out = {}
+    t0 = time.time()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
+        for sym, rec in ex.map(_one, symbols):
+            out[sym] = rec
+    print(f"[yf-pe-hist] fetched {len(out)} symbols in {time.time() - t0:.1f}s", flush=True)
+    return out
+
+
+
 def compute_technical_metrics(df: pd.DataFrame, bench_ret20: float, bench_ret60: float):
     """Compute continuous OHLCV + MA breakout metrics + chart bars."""
     df = df.sort_index()
@@ -374,6 +417,8 @@ def compute_technical_metrics(df: pd.DataFrame, bench_ret20: float, bench_ret60:
         box_slice_l = low.iloc[-23:-3]
         box_high_prev20 = float(box_slice_h.max())
         box_low_prev20 = float(box_slice_l.min())
+        box_start_date = df.index[-23].strftime("%Y-%m-%d")
+        box_end_date = df.index[-4].strftime("%Y-%m-%d")
         box_range_prev20 = (
             ((box_high_prev20 - box_low_prev20) / box_low_prev20) * 100.0
             if box_low_prev20 > 0 else 99.0
@@ -383,9 +428,25 @@ def compute_technical_metrics(df: pd.DataFrame, bench_ret20: float, bench_ret60:
             c_now >= box_high_prev20 * 0.985 and max_close_3d >= box_high_prev20 * 0.995
         )
     else:
-        box_high_prev20 = c_now
-        box_range_prev20 = 99.0
+        box_high_prev20 = float(high.max())
+        box_low_prev20 = float(low.min())
+        box_start_date = df.index[0].strftime("%Y-%m-%d")
+        box_end_date = df.index[-1].strftime("%Y-%m-%d")
+        box_range_prev20 = (
+            ((box_high_prev20 - box_low_prev20) / box_low_prev20) * 100.0
+            if box_low_prev20 > 0 else 99.0
+        )
         cleared_box_top = False
+
+    box_span = box_high_prev20 - box_low_prev20
+    box_position_pct = ((c_now - box_low_prev20) / box_span) * 100.0 if box_span > 0 else 50.0
+    dist_to_box_high_pct = ((c_now - box_high_prev20) / box_high_prev20) * 100.0 if box_high_prev20 > 0 else 0.0
+    dist_to_box_low_pct = ((c_now - box_low_prev20) / box_low_prev20) * 100.0 if box_low_prev20 > 0 else 0.0
+
+    daily_ret = close.pct_change().dropna()
+    volatility_20d = float(daily_ret.tail(20).std() * math.sqrt(252) * 100.0) if len(daily_ret) >= 15 else 35.0
+    c60 = close.tail(60)
+    max_drawdown_60d = float(((c60 / c60.cummax()) - 1.0).min() * 100.0) if len(c60) >= 10 else -15.0
 
     excess_20d = ret_20d - bench_ret20
     excess_60d = ret_60d - bench_ret60
@@ -429,8 +490,16 @@ def compute_technical_metrics(df: pd.DataFrame, bench_ret20: float, bench_ret60:
         "had_vol_contraction_5d": had_vol_contraction_5d,
         "bullish_turn_today": bullish_turn_today,
         "box_high_prev20": round(box_high_prev20, 2),
+        "box_low_prev20": round(box_low_prev20, 2),
         "box_range_prev20": round(box_range_prev20, 2),
+        "box_start_date": box_start_date,
+        "box_end_date": box_end_date,
+        "box_position_pct": round(box_position_pct, 1),
+        "dist_to_box_high_pct": round(dist_to_box_high_pct, 2),
+        "dist_to_box_low_pct": round(dist_to_box_low_pct, 2),
         "cleared_box_top": cleared_box_top,
+        "volatility_20d": round(volatility_20d, 1),
+        "max_drawdown_60d": round(max_drawdown_60d, 1),
         "above_ma20": bool(c_now > ma20_now),
         "above_ma60": bool(c_now > ma60_now),
         "ma_aligned": bool(c_now > ma20_now > ma60_now),
@@ -445,13 +514,22 @@ def score_tw_fundamental(f: dict, close_price: float):
     pe = f.get("pe")
     pb = f.get("pb")
     div_yield = f.get("div_yield")
-    eps = f.get("eps")
+    eps_ytd = f.get("eps")
+    trailing_eps = f.get("trailing_eps")
     op_margin = f.get("op_margin")
     roe = f.get("roe")
     debt_ratio = f.get("debt_ratio")
 
-    if eps is None and pe is not None and pe > 0 and close_price > 0:
+    # Official TWSE/TPEx PE is TTM; derive consistent TTM EPS when PE > 0
+    if pe is not None and pe > 0 and close_price > 0:
         eps = round(close_price / pe, 2)
+    elif trailing_eps is not None:
+        eps = round(trailing_eps, 2)
+    else:
+        eps = round(eps_ytd, 2) if eps_ytd is not None else None
+
+    eps_to_price_pct = round((eps / close_price) * 100.0, 2) if (eps is not None and close_price > 0) else None
+
     if roe is None and pe is not None and pe > 0 and pb is not None and pb > 0:
         roe = round((pb / pe) * 100.0, 2)
 
@@ -549,22 +627,27 @@ def score_tw_fundamental(f: dict, close_price: float):
     score_val = min(30.0, pe_pts + yld_pts + debt_pts)
 
     fund_score = int(round(clamp(score_rev + score_prof + score_val, 0, 100)))
+    tw_g = rev_yoy if (rev_yoy is not None and rev_yoy > 0) else cum_rev_yoy
+    tw_peg = round(pe / tw_g, 2) if (pe is not None and pe > 0 and tw_g is not None and tw_g > 0) else None
     return {
         "rev_yoy": round(rev_yoy, 2) if rev_yoy is not None else None,
         "rev_mom": round(rev_mom, 2) if rev_mom is not None else None,
         "cum_rev_yoy": round(cum_rev_yoy, 2) if cum_rev_yoy is not None else None,
         "eps": round(eps, 2) if eps is not None else None,
+        "eps_to_price_pct": eps_to_price_pct,
         "roe": round(roe, 2) if roe is not None else None,
         "op_margin": round(op_margin, 2) if op_margin is not None else None,
         "pe": round(pe, 2) if pe is not None else None,
+        "trailing_pe": round(pe, 2) if (pe is not None and pe > 0) else None,
         "pb": round(pb, 2) if pb is not None else None,
+        "peg": tw_peg,
         "div_yield": round(div_yield, 2) if div_yield is not None else None,
         "debt_ratio": round(debt_ratio, 2) if debt_ratio is not None else None,
         "fund_score": fund_score,
     }
 
 
-def score_us_fundamental(info: dict):
+def score_us_fundamental(info: dict, close_price: float = 0.0):
     rev_g = safe_float(info.get("revenueGrowth"))
     rev_yoy = rev_g * 100.0 if rev_g is not None else None
 
@@ -577,6 +660,8 @@ def score_us_fundamental(info: dict):
     if eps is None:
         eps = safe_float(info.get("forwardEps"))
 
+    eps_to_price_pct = round((eps / close_price) * 100.0, 2) if (eps is not None and close_price > 0) else None
+
     op_m = safe_float(info.get("operatingMargins"))
     op_margin = op_m * 100.0 if op_m is not None else None
 
@@ -587,6 +672,7 @@ def score_us_fundamental(info: dict):
     f_pe = safe_float(info.get("forwardPE"))
     t_pe = safe_float(info.get("trailingPE"))
     pe = f_pe if (f_pe is not None and f_pe > 0) else t_pe
+    pb = safe_float(info.get("priceToBook"))
     div_y = safe_float(info.get("dividendYield"))
     div_yield = (div_y * 100.0 if div_y is not None and div_y < 0.25 else div_y) if div_y is not None else None
     mkt_cap = safe_float(info.get("marketCap"))
@@ -675,13 +761,20 @@ def score_us_fundamental(info: dict):
     score_val = min(30.0, pe_pts + debt_pts)
 
     fund_score = int(round(clamp(score_growth + score_prof + score_val, 0, 100)))
+    us_g = eps_yoy if (eps_yoy is not None and eps_yoy > 0) else rev_yoy
+    ref_pe = pe if (pe is not None and pe > 0) else t_pe
+    us_peg = round(ref_pe / us_g, 2) if (ref_pe is not None and ref_pe > 0 and us_g is not None and us_g > 0) else None
     return {
         "rev_yoy": round(rev_yoy, 2) if rev_yoy is not None else None,
         "eps_yoy": round(eps_yoy, 2) if eps_yoy is not None else None,
         "eps": round(eps, 2) if eps is not None else None,
+        "eps_to_price_pct": eps_to_price_pct,
         "roe": round(roe, 2) if roe is not None else None,
         "op_margin": round(op_margin, 2) if op_margin is not None else None,
         "pe": round(pe, 2) if pe is not None else None,
+        "trailing_pe": round(t_pe, 2) if (t_pe is not None and t_pe > 0) else None,
+        "pb": round(pb, 2) if (pb is not None and pb > 0) else None,
+        "peg": us_peg,
         "debt_to_equity": round(dte, 1) if dte is not None else None,
         "div_yield": round(div_yield, 2) if div_yield is not None else None,
         "market_cap_b": round(mkt_cap / 1e9, 2) if mkt_cap is not None else None,
@@ -701,6 +794,76 @@ def assign_rs_ratings(stocks: list):
     for rank_idx, (stock_idx, _) in enumerate(scored):
         pct = int(round(1 + (rank_idx / max(1, n - 1)) * 98))
         stocks[stock_idx]["rs_rating"] = pct
+
+
+def assign_pe_positions(stocks: list, pe_hist_map: dict, sym_key_fn):
+    """Assign 5-year historical PE band position (0-100%) with sector/market peer fallback."""
+    sector_pes = {}
+    all_pes = []
+    for s in stocks:
+        ref_pe = s.get("trailing_pe") or s.get("pe")
+        if ref_pe is not None and 0 < ref_pe < 250:
+            all_pes.append(float(ref_pe))
+            sec = s.get("sector") or ""
+            if sec:
+                sector_pes.setdefault(sec, []).append(float(ref_pe))
+
+    for s in stocks:
+        cur_pe = s.get("trailing_pe") or s.get("pe")
+        if cur_pe is None or cur_pe <= 0:
+            s["pe_percentile"] = None
+            s["pe_hist_min"] = None
+            s["pe_hist_median"] = None
+            s["pe_hist_max"] = None
+            s["pe_level"] = "虧損/無"
+            s["pe_basis"] = None
+            continue
+
+        key = sym_key_fn(s)
+        raw_vals = (pe_hist_map.get(key) or {}).get("vals", [])
+        hist = sorted(v for v in raw_vals if 0 < v < 250)
+
+        if len(hist) >= 3 and hist[-1] > hist[0]:
+            pe_min = round(hist[0], 1)
+            pe_med = round(float(np.median(hist)), 1)
+            pe_max = round(hist[-1], 1)
+            pct = int(round(clamp(((cur_pe - pe_min) / (pe_max - pe_min)) * 100.0, 0.0, 100.0)))
+            basis = "5Y歷史"
+        else:
+            sec_list = sector_pes.get(s.get("sector") or "", [])
+            peers = sec_list if len(sec_list) >= 5 else all_pes
+            if len(peers) >= 3:
+                pe_min = round(float(np.percentile(peers, 10)), 1)
+                pe_med = round(float(np.median(peers)), 1)
+                pe_max = round(float(np.percentile(peers, 90)), 1)
+                rank_cnt = sum(1 for v in peers if v <= cur_pe)
+                pct = int(round(clamp((rank_cnt / len(peers)) * 100.0, 0.0, 100.0)))
+                basis = "同業比較"
+            else:
+                s["pe_percentile"] = None
+                s["pe_hist_min"] = None
+                s["pe_hist_median"] = None
+                s["pe_hist_max"] = None
+                s["pe_level"] = "虧損/無"
+                s["pe_basis"] = None
+                continue
+
+        if pct <= 25:
+            level = "低估區"
+        elif pct <= 50:
+            level = "合理偏低"
+        elif pct <= 75:
+            level = "合理偏高"
+        else:
+            level = "高估區"
+
+        s["pe_percentile"] = pct
+        s["pe_hist_min"] = pe_min
+        s["pe_hist_median"] = pe_med
+        s["pe_hist_max"] = pe_max
+        s["pe_level"] = level
+        s["pe_basis"] = basis
+
 
 
 def compute_group_leaderboard(stocks: list, field_name: str, is_list: bool = True):
@@ -949,6 +1112,7 @@ def build_tw_dataset(sess: requests.Session, universe_cfg: dict, themes_cfg: dic
             raw_f["pb"] = safe_float(cached_f.get("priceToBook"))
         if raw_f.get("eps") is None:
             raw_f["eps"] = safe_float(cached_f.get("trailingEps"))
+        raw_f["trailing_eps"] = safe_float(cached_f.get("trailingEps"))
         if raw_f.get("roe") is None and safe_float(cached_f.get("returnOnEquity")) is not None:
             raw_f["roe"] = safe_float(cached_f.get("returnOnEquity")) * 100.0
         if raw_f.get("op_margin") is None and safe_float(cached_f.get("operatingMargins")) is not None:
@@ -978,7 +1142,16 @@ def build_tw_dataset(sess: requests.Session, universe_cfg: dict, themes_cfg: dic
         })
         charts[code] = bars
 
+    tw_pe_hist = load_cache("tw_pe_history.json", ttl_days=7)
+    tw_pe_syms = [f"{s['code']}.{'TWO' if s['exchange'] == 'TPEx' else 'TW'}" for s in stocks]
+    need_pe_hist = [sym for sym in tw_pe_syms if sym not in tw_pe_hist]
+    if need_pe_hist:
+        print(f"[tw] fetching 5Y PE history for {len(need_pe_hist)} stocks (7-day cache)...", flush=True)
+        tw_pe_hist.update(fetch_yahoo_pe_history(sess, need_pe_hist, max_workers=12))
+        save_cache("tw_pe_history.json", tw_pe_hist)
+
     assign_rs_ratings(stocks)
+    assign_pe_positions(stocks, tw_pe_hist, lambda s: f"{s['code']}.{'TWO' if s['exchange'] == 'TPEx' else 'TW'}")
     themes_board = compute_group_leaderboard(stocks, "themes", is_list=True)
     sectors_board = compute_group_leaderboard(stocks, "sector", is_list=False)
 
@@ -1116,7 +1289,7 @@ def build_us_dataset(sess: requests.Session, universe_cfg: dict, themes_cfg: dic
             continue
 
         info = us_cache.get(code, {})
-        fund_metrics = score_us_fundamental(info)
+        fund_metrics = score_us_fundamental(info, tech["close"])
 
         sector = u.get("sector") or info.get("sector") or "Information Technology"
         if sector == "Information Technology" and info.get("sector") and u.get("exchange") == "Nasdaq 100":
@@ -1145,7 +1318,16 @@ def build_us_dataset(sess: requests.Session, universe_cfg: dict, themes_cfg: dic
         })
         charts[code] = bars
 
+    us_pe_hist = load_cache("us_pe_history.json", ttl_days=7)
+    us_pe_syms = [s["code"] for s in stocks]
+    need_pe_hist = [sym for sym in us_pe_syms if sym not in us_pe_hist]
+    if need_pe_hist:
+        print(f"[us] fetching 5Y PE history for {len(need_pe_hist)} stocks (7-day cache)...", flush=True)
+        us_pe_hist.update(fetch_yahoo_pe_history(sess, need_pe_hist, max_workers=12))
+        save_cache("us_pe_history.json", us_pe_hist)
+
     assign_rs_ratings(stocks)
+    assign_pe_positions(stocks, us_pe_hist, lambda s: s["code"])
     themes_board = compute_group_leaderboard(stocks, "themes", is_list=True)
     sectors_board = compute_group_leaderboard(stocks, "sector", is_list=False)
 
